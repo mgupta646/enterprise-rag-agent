@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "enterprise-rag-agent"
+version = "0.1.0"
+description = "Permission-aware RAG agent for enterprise deployments: ACL-filtered hybrid retrieval, tool use with human approvals, PII redaction, prompt-injection defense, tamper-evident audit, eval gate."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Mehul Gupta"}]
+dependencies = [
+  "numpy>=1.26",
+  "scikit-learn>=1.3",
+  "pydantic>=2.5",
+  "pyyaml>=6.0",
+  "httpx>=0.27",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+rag-agent = "rag_agent.cli:main"
+
+[tool.setuptools]
+packages = ["rag_agent", "rag_agent.index", "rag_agent.security"]
+
+[tool.setuptools.package-data]
+rag_agent = ["ui.html"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B905"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

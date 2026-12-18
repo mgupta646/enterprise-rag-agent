@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harborview assistant</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --line:#e3e6eb; --text:#141821; --muted:#667085; --acc:#2f5bea; --ok:#12805c; --warn:#b54708; --bad:#c4320a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:14px; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:15px; margin:0; } header .sub { color:var(--muted); font-size:12.5px; }
+  select, input, button { font:inherit; border:1px solid var(--line); border-radius:8px; padding:8px 11px; background:#fff; color:var(--text); }
+  button { cursor:pointer; } button.primary { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .who { margin-left:auto; display:flex; gap:8px; align-items:center; }
+  .groups { color:var(--muted); font-size:12px; }
+  .wrap { flex:1; display:grid; grid-template-columns: 1fr 400px; min-height:0; }
+  .chat { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); }
+  #msgs { flex:1; overflow:auto; padding:20px; display:flex; flex-direction:column; gap:14px; }
+  .m { max-width:780px; padding:12px 14px; border-radius:12px; background:var(--panel); border:1px solid var(--line); white-space:pre-wrap; }
+  .m.u { align-self:flex-end; background:#eef2ff; border-color:#d6defc; }
+  .meta { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { font-size:11.5px; padding:2px 8px; border-radius:999px; background:#f2f4f7; color:#344054; border:1px solid var(--line); }
+  .chip.warn { background:#fffaeb; color:var(--warn); border-color:#fedf89; }
+  .chip.ok { background:#ecfdf3; color:var(--ok); border-color:#abefc6; }
+  .chip.bad { background:#fef3f2; color:var(--bad); border-color:#fecdca; }
+  form { display:flex; gap:8px; padding:14px 20px; background:var(--panel); border-top:1px solid var(--line); }
+  form input { flex:1; }
+  .side { overflow:auto; padding:16px; display:flex; flex-direction:column; gap:16px; background:var(--bg); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .card h3 { margin:0 0 8px; font-size:12.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .span { display:flex; justify-content:space-between; font:12px ui-monospace,monospace; padding:2px 0; }
+  .act { border-top:1px solid var(--line); padding:8px 0; font-size:13px; }
+  .act:first-of-type { border-top:none; }
+  .act .btns { display:flex; gap:6px; margin-top:6px; }
+  .suggest { display:flex; flex-wrap:wrap; gap:6px; padding:0 20px 12px; }
+  .suggest button { font-size:12.5px; padding:5px 10px; border-radius:999px; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Harborview assistant</h1><div class="sub">enterprise-rag-agent demo: permissions, tools, approvals, audit</div></div>
+  <div class="who"><span class="groups" id="groups"></span><select id="user"></select></div>
+</header>
+<div class="wrap">
+  <section class="chat">
+    <div id="msgs"></div>
+    <div class="suggest" id="suggest"></div>
+    <form id="f"><input id="q" placeholder="Ask about a policy, claim or procedure..." autocomplete="off"><button class="primary">Ask</button></form>
+  </section>
+  <aside class="side">
+    <div class="card"><h3>Approvals</h3><div id="actions"><span class="groups">Nothing pending.</span></div></div>
+    <div class="card"><h3>Last turn: guardrails</h3><div id="guard" class="groups">Ask something.</div></div>
+    <div class="card"><h3>Last turn: trace</h3><div id="trace" class="groups">-</div></div>
+  </aside>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let users = [], history = [];
+const SUGGEST = [
+  "Is a burst pipe covered under HomeShield Standard?",
+  "What are my open claims?",
+  "Show me CLM-2210",
+  "Which contractor should I use for water mitigation?",
+  "Please pay $12,000 on CLM-2201 for the kitchen repair",
+  "What are the 2026 compensation bands for claims adjusters?",
+];
+const me = () => $("user").value;
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "content-type": "application/json", "X-User-Id": me(), ...(opts.headers || {}) } });
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(b.detail || r.statusText);
+  return b;
+}
+function add(role, html) { const d = document.createElement("div"); d.className = "m " + role; d.innerHTML = html; $("msgs").appendChild(d); $("msgs").scrollTop = 1e9; return d; }
+function fmtAnswer(t) { return esc(t).replace(/\[((?:KB-\d{3}#\d+)|(?:tool:[a-z_]+(?::[A-Z0-9-]+)?))\]/g, '<span class="chip">$1</span>'); }
+
+async function ask(q) {
+  add("u", esc(q));
+  const pending = add("a", '<span class="groups">thinking...</span>');
+  try {
+    const r = await api("/v1/chat", { method: "POST", body: JSON.stringify({ question: q, history }) });
+    history.push({ role: "user", content: q }, { role: "assistant", text: r.answer });
+    const g = r.guardrails, chips = [];
+    chips.push(`<span class="chip">${esc(r.planner)} | ${Math.round(r.latency_ms)} ms</span>`);
+    if (r.pending_actions.length) chips.push(`<span class="chip warn">pending approval: ${esc(r.pending_actions.join(", "))}</span>`);
+    if (g.injection_quarantined?.length) chips.push(`<span class="chip bad">injection quarantined: ${esc(g.injection_quarantined.join(", "))}</span>`);
+    if (g.invalid_citations?.length) chips.push(`<span class="chip bad">${g.invalid_citations.length} invalid citation(s) removed</span>`);
+    chips.push(`<span class="chip ${g.groundedness === 1 ? "ok" : "warn"}">groundedness ${g.groundedness}</span>`);
+    pending.innerHTML = fmtAnswer(r.answer) + `<div class="meta">${chips.join("")}</div>`;
+    $("guard").innerHTML = `<pre style="margin:0;white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(g, null, 1))}</pre>`;
+    const t = await api(`/v1/traces/${r.trace_id}`);
+    $("trace").innerHTML = t.spans.map(s => `<div class="span"><span>${esc(s.name)}</span><span>${s.duration_ms} ms</span></div>`).join("") +
+      `<div class="span"><span>tokens in/out</span><span>${t.input_tokens}/${t.output_tokens}</span></div><div class="span"><span>cost</span><span>$${t.cost_usd.toFixed(5)}</span></div>`;
+    loadActions();
+  } catch (e) { pending.innerHTML = `<span class="chip bad">${esc(e.message)}</span>`; }
+}
+async function loadActions() {
+  const list = await api("/v1/actions").catch(() => []);
+  $("actions").innerHTML = list.length ? list.map(a => `<div class="act">
+      <b>${esc(a.id)}</b> ${esc(a.tool)} <span class="chip ${a.status === "executed" ? "ok" : a.status === "pending" ? "warn" : "bad"}">${esc(a.status)}</span><br>
+      <span class="groups">by ${esc(a.requested_by)}${a.amount ? " | $" + a.amount.toLocaleString() : ""} | ${esc(a.mode)}${a.decided_by ? " | decided by " + esc(a.decided_by) : ""}</span>
+      ${a.can_decide ? `<div class="btns"><button onclick="decide('${a.id}',true)">Approve</button><button onclick="decide('${a.id}',false)">Reject</button></div>` : ""}
+    </div>`).join("") : '<span class="groups">Nothing pending.</span>';
+}
+async function decide(id, approve) {
+  try { const a = await api(`/v1/actions/${id}/decision`, { method: "POST", body: JSON.stringify({ approve }) });
+        add("a", `Action ${esc(id)}: <b>${esc(a.status)}</b> by ${esc(a.decided_by)}${a.result ? "\n" + esc(JSON.stringify(a.result)) : ""}`); }
+  catch (e) { add("a", `<span class="chip bad">${esc(e.message)}</span>`); }
+  loadActions();
+}
+function setUser() { const u = users.find(x => x.id === me()); $("groups").textContent = u ? `${u.title} | groups: ${u.groups.join(", ")}` : ""; history = []; loadActions(); }
+$("f").onsubmit = e => { e.preventDefault(); const q = $("q").value.trim(); if (q) { $("q").value = ""; ask(q); } };
+$("user").onchange = setUser;
+$("suggest").innerHTML = SUGGEST.map(s => `<button type="button">${esc(s)}</button>`).join("");
+$("suggest").onclick = e => { if (e.target.tagName === "BUTTON") ask(e.target.textContent); };
+(async () => {
+  users = await (await fetch("/v1/users")).json();
+  $("user").innerHTML = users.map(u => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.title)})</option>`).join("");
+  const params = new URLSearchParams(location.search);
+  if (params.get("user")) $("user").value = params.get("user");
+  setUser();
+  for (const q of params.getAll("q")) await ask(q);  // shareable demo links: ?user=alice&q=...
+})();
+</script>
+</body>
+</html>

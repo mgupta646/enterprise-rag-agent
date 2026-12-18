@@ -1,0 +1,44 @@
+# Tenant configuration for Harborview Mutual Insurance (fictional customer).
+# Everything customer-specific lives here: identities, entitlements, tools, limits.
+tenant: harborview
+display_name: Harborview Mutual Insurance
+currency: USD
+
+# In production this comes from the customer's IdP (OIDC / SAML groups). Here it is a static directory.
+users:
+  alice:  {name: Alice Moreno,  title: Claims Adjuster,      groups: [employee, claims]}
+  marcus: {name: Marcus Lee,    title: Claims Manager,       groups: [employee, claims, claims_manager]}
+  priya:  {name: Priya Raman,   title: SIU Investigator,     groups: [employee, claims, siu]}
+  frank:  {name: Frank Osei,    title: Finance Director,     groups: [employee, finance, finance_director]}
+  dana:   {name: Dana Kowalski, title: HR Business Partner,  groups: [employee, hr]}
+  sam:    {name: Sam Ortiz,     title: Support Agent,        groups: [employee, support]}
+
+# Which groups may see unredacted policyholder contact details in tool results and answers.
+pii:
+  contact_visible_to: [claims, siu]
+  always_redact: [ssn, credit_card, bank_account]
+  internal_domains: [harborview.example]
+
+# Payout authority enforced in code (the same matrix is documented in the knowledge base).
+payout_authority:
+  claims: 10000
+  claims_manager: 50000
+  finance_director: 250000
+
+tools:
+  search_knowledge_base: {side_effect: read,  groups: [employee]}
+  get_policy:            {side_effect: read,  groups: [claims, siu, support, finance]}
+  get_claim:             {side_effect: read,  groups: [claims, siu, finance]}
+  list_open_claims:      {side_effect: read,  groups: [claims, siu]}
+  create_ticket:         {side_effect: write, groups: [employee], approval: self}
+  approve_claim_payment: {side_effect: write, groups: [claims], approval: four_eyes}
+
+retrieval:
+  top_k: 5
+  min_score: 0.0
+  chunk_tokens: 180
+  chunk_overlap: 30
+
+agent:
+  max_steps: 6
+  max_cost_usd_per_turn: 0.05

@@ -1,0 +1,15 @@
+services:
+  rag-agent:
+    build: .
+    ports: ["8000:8000"]
+    env_file: [.env]
+    environment:
+      RAG_STATE_DIR: /state
+    volumes:
+      - ./data/tenants/harborview:/app/data/tenants/harborview:ro   # tenant docs + config, read-only
+      - rag-state:/state                                            # audit log + traces
+    read_only: true
+    tmpfs: [/tmp]
+    restart: unless-stopped
+volumes:
+  rag-state:
