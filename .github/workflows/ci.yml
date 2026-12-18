@@ -33,3 +33,5 @@ jobs:
           for i in $(seq 1 30); do curl -fs localhost:8000/health && break; sleep 1; done
           curl -fs -X POST localhost:8000/v1/chat -H 'X-User-Id: alice' -H 'content-type: application/json' \
                -d '{"question":"Is flood damage covered?"}'
+      - if: failure()
+        run: docker logs ra || true

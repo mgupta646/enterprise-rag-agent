@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY rag_agent ./rag_agent
-RUN pip install . && useradd --create-home --uid 10001 app
+RUN pip install . && useradd --create-home --uid 10001 app && mkdir -p /state && chown app /state
 COPY data ./data
 USER app
 
